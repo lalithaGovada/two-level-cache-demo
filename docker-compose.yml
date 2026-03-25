@@ -1,0 +1,76 @@
+version: '3.8'
+
+# Local dev stack — mirrors the GCP production topology:
+#   Redis       →  Memorystore for Redis
+#   Elasticsearch →  Elastic Cloud on GCP (or self-managed on GKE)
+#
+# Start everything:  docker-compose up -d
+# Stop everything:   docker-compose down
+# Nuke volumes:      docker-compose down -v
+
+services:
+
+  # ── L2 Cache — Redis ──────────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: demo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --save 60 1 --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── L3 Source of Truth — Elasticsearch ───────────────────────────────────
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.2
+    container_name: demo-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false   # disable auth for local dev only
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\":\"green\\|yellow\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Optional: Redis Commander UI ─────────────────────────────────────────
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: demo-redis-ui
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    profiles:
+      - tools   # only starts with: docker-compose --profile tools up -d
+
+  # ── Optional: Kibana ─────────────────────────────────────────────────────
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.2
+    container_name: demo-kibana
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    profiles:
+      - tools   # only starts with: docker-compose --profile tools up -d
+
+volumes:
+  redis_data:
+  es_data:

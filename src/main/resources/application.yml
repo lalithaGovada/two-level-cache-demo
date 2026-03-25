@@ -1,0 +1,61 @@
+spring:
+  application:
+    name: two-level-cache-demo
+
+  # ── Elasticsearch (L3 source of truth) ──────────────────────────────────
+  # Local:  docker-compose provides this at localhost:9200
+  # GCP:    set ELASTICSEARCH_URI to your Elastic Cloud endpoint,
+  #         or your self-managed cluster on GKE.
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URI:http://localhost:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+
+  # ── Redis (L2 distributed cache) ────────────────────────────────────────
+  # Local:  docker-compose provides this at localhost:6379
+  # GCP:    set REDIS_HOST to your Memorystore for Redis instance IP.
+  #         Memorystore is a managed Redis — no auth by default on private VPC,
+  #         but you can enable AUTH and TLS in the console.
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # password: ${REDIS_PASSWORD:}   # uncomment for Memorystore AUTH
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 2
+
+# ── Caffeine L1 cache tuning ────────────────────────────────────────────────
+# ttl-seconds: keep short — Caffeine is per-instance, self-heals on expiry
+# max-size:    tune per pod memory budget (each Product ~1–2 KB in heap)
+cache:
+  l1:
+    ttl-seconds: ${L1_TTL_SECONDS:30}
+    max-size: ${L1_MAX_SIZE:5000}
+
+# ── Actuator + Prometheus metrics ───────────────────────────────────────────
+# Hit-rate counters are exposed at /actuator/prometheus
+# In GCP, configure Cloud Monitoring to scrape this endpoint via
+# a PodMonitor or a custom metrics adapter.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,caches
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+# ── Logging ─────────────────────────────────────────────────────────────────
+logging:
+  level:
+    com.demo.cache: DEBUG
+    org.springframework.data.elasticsearch: INFO
+    io.lettuce: WARN
